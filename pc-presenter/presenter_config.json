@@ -1,0 +1,12 @@
+{
+  "port": 8765,
+  "profile_name": "PowerPoint / LibreOffice",
+  "custom_keys": {
+    "short": "Custom",
+    "next": "Right",
+    "prev": "Left",
+    "play": "Space",
+    "vol_up": "F5",
+    "vol_down": "Esc"
+  }
+}

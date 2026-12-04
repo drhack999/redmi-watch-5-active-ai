@@ -1,0 +1,51 @@
+# Private dumps, captures, audio, logs
+dumps/
+*.log
+*.cfa
+*.wav
+*.ogg
+*.opus
+*.zip
+*bugreport*
+decoded_packets.txt
+decoded_out/
+voice_ch3_chunks.json
+XiaomiFit*
+
+# Cloned third-party reference repos and external compilers
+refs/
+EasyFace_Gen2_CompilerV451/
+tools/
+
+# Secrets and local environment configs
+.env
+.env.*
+local.properties
+android/local.properties
+*.keystore
+*.jks
+keystore.properties
+
+# Android / Gradle / Kotlin build artifacts
+build/
+android/build/
+android/app/build/
+.gradle/
+android/.gradle/
+.kotlin/
+android/.kotlin/
+*.apk
+releases/*.apk
+
+# Python / OS / Editor junk
+__pycache__/
+*.pyc
+pc-presenter/__pycache__/
+watchface/easyface_v*/images/
+watchface/easyface_v*/output/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
