@@ -338,7 +338,7 @@ object XiaomiMessages {
                         writeStringField(4, locKey)
                         writeBoolField(5, true)
                     }
-                    writeInt32Field(2, conditionCode.coerceAtLeast(0))
+                    writeInt32Field(2, conditionCode.coerceIn(0, 33))
                     writeMessageField(3) {
                         writeStringField(1, "\u2103")
                         writeSint32Field(2, temperatureC)

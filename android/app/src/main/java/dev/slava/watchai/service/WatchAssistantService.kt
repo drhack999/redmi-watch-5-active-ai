@@ -1984,15 +1984,15 @@ class WatchAssistantService : Service() {
         sendEncryptedCommand(XiaomiMessages.buildWatchfaceDelete(id), "WF", "DeleteWatchface $id (4,2)")
     }
 
-    fun installBundledNothingV1() {
+    fun installBundledNothingV2() {
         if (!authVerified) {
             store.updateRuntime { it.copy(watchfaceUploadStatus = "Сначала подключите часы") }
             return
         }
         runCatching {
-            assets.open("watchfaces/NothingRus_V1.bin").use { it.readBytes() }
+            assets.open("watchfaces/NothingRus_V2.bin").use { it.readBytes() }
         }.onSuccess { bytes ->
-            installWatchfaceBytes(bytes, "NothingRus_V1.bin")
+            installWatchfaceBytes(bytes, "NothingRus_V2.bin")
         }.onFailure { err ->
             store.addLog("SYS", "WF", "Не найден встроенный циферблат: ${err.message}")
             store.updateRuntime { it.copy(watchfaceUploadStatus = "Ошибка чтения ассета: ${err.message}") }

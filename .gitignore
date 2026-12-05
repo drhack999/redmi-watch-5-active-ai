@@ -41,8 +41,7 @@ releases/*.apk
 __pycache__/
 *.pyc
 pc-presenter/__pycache__/
-watchface/easyface_v*/images/
-watchface/easyface_v*/output/
+watchface/easyface_v*/
 .idea/
 .vscode/
 .DS_Store

@@ -72,7 +72,7 @@ private data class PickedWatchfaceFile(
 fun WatchfacesTab(
     settings: AppSettings,
     runtime: WatchRuntimeState,
-    onInstallNothingV1: () -> Unit,
+    onInstallNothingV2: () -> Unit,
     onInstallCustomFile: (ByteArray, String) -> Unit,
     onRefreshList: () -> Unit,
     onSetActiveWatchface: (String) -> Unit,
@@ -84,7 +84,7 @@ fun WatchfacesTab(
 
     val previewBitmap = remember {
         runCatching {
-            context.assets.open("watchfaces/preview_v1.png").use { stream ->
+            context.assets.open("watchfaces/preview_v2.png").use { stream ->
                 BitmapFactory.decodeStream(stream)?.asImageBitmap()
             }
         }.getOrNull()
@@ -182,7 +182,7 @@ fun WatchfacesTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "NothingRus V1 (320x385)",
+                            text = "NothingRus V2 (320x385)",
                             color = OledColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
@@ -198,7 +198,7 @@ fun WatchfacesTab(
                         if (previewBitmap != null) {
                             Image(
                                 bitmap = previewBitmap,
-                                contentDescription = "Превью NothingRus V1",
+                                contentDescription = "Превью NothingRus V2",
                                 contentScale = ContentScale.Fit,
                                 filterQuality = FilterQuality.None,
                                 modifier = Modifier
@@ -220,7 +220,7 @@ fun WatchfacesTab(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "ID: 167210065 | 71.5 КБ | 5A A5 34 12",
+                                text = "ID: 167210066 | 98.6 КБ | 5A A5 34 12",
                                 color = OledColors.TextMuted,
                                 fontSize = 10.sp,
                                 style = MonoTextStyle
@@ -246,7 +246,7 @@ fun WatchfacesTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = onInstallNothingV1,
+                            onClick = onInstallNothingV2,
                             enabled = isConnected && !runtime.watchfaceUploadActive,
                             colors = ButtonDefaults.buttonColors(containerColor = OledColors.AccentCyan),
                             shape = RoundedCornerShape(12.dp),

@@ -13,7 +13,7 @@
 Готовые сборки и бинарник циферблата лежат в разделе GitHub **Releases (`v1.0.0`)**:
 
 - **Android 8.0 - 15 (APK):** `WatchAI-v1.0.0.apk` (в Releases)
-- **Кастомный циферблат 320x385:** [watchface/NothingRus_V1.bin](watchface/NothingRus_V1.bin) (также уже вшит в APK во вкладке «Циферб.»)
+- **Кастомный циферблат 320x385:** [watchface/NothingRus_V2.bin](watchface/NothingRus_V2.bin) (также уже вшит в APK во вкладке «Циферб.»)
 
 ---
 
@@ -23,9 +23,9 @@
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/01_assistant.png" width="240" alt="Вкладка Ассистент" /> | <img src="docs/screenshots/02_buttons.png" width="240" alt="Вкладка Кнопки" /> | <img src="docs/screenshots/03_watchfaces.png" width="240" alt="Вкладка Циферблаты" /> |
 
-| Настройки и HyperOS | Live Bluetooth Log (`WF`) | Циферблат `NothingRus V1` |
+| Настройки и HyperOS | Live Bluetooth Log (`WF`) | Циферблат `NothingRus V2` |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/04_settings.png" width="240" alt="Вкладка Настройки" /> | <img src="docs/screenshots/05_logs.png" width="240" alt="Журнал пакетов" /> | <img src="docs/screenshots/watchface_nothing_v1.png" width="240" alt="NothingRus V1 320x385" /> |
+| <img src="docs/screenshots/04_settings.png" width="240" alt="Вкладка Настройки" /> | <img src="docs/screenshots/05_logs.png" width="240" alt="Журнал пакетов" /> | <img src="docs/screenshots/watchface_nothing_v2.png" width="240" alt="NothingRus V2 320x385" /> |
 
 ---
 
@@ -42,8 +42,9 @@
 - **Прямая установка циферблатов + погода Open-Meteo:**
   - Встроенный установщик `.bin` / `.face` напрямую через SPP V2 (`4,4` -> `22,0` -> `Channel 2` Mass Upload -> `4,5` -> `4,1`) с отображением списка тем на часах, переключением и удалением.
   - Автоматическая синхронизация погоды с **Open-Meteo** по названию города на экран часов и циферблат (`Command.type = 10`).
-- **Минималистичный циферблат `NothingRus V1` (320x385):**
-  - 24-часовое крупное время без AM/PM, русские дни недели в круге (`ПН`..`ВС`), батарея %, шаги, дистанция в `КМ`, калории, текущая температура и пиксельные иконки погоды. Генератор исходников лежит в [watchface/generate_watchface.py](watchface/generate_watchface.py).
+- **Минималистичный циферблат `NothingRus V2` (320x385, стабильная ревизия `ID 167210066`):**
+  - 24-часовое крупное время без AM/PM, русские дни недели в круге (`ПН`..`ВС`), батарея %, шаги, дистанция в `КМ`, калории, текущая температура и пиксельные иконки погоды (`0..35` под все коды Xiaomi).
+  - Исправлен краш рендера прошивки: все числовые виджеты (`Shape=32`) используют изолированные таблицы спрайтов с чётной шириной глифа (`20x27` / `14x20`) и точным расчётом ширины. Генератор и компиляция лежат в [watchface/generate_watchface.py](watchface/generate_watchface.py).
 - **Бронебойный фоновый сервис под HyperOS / Android 15:**
   - Foreground-сервис (`connectedDevice`), Keep-Alive пинг раз в 45 с (`GetBattery 2,1`), реакция на пробуждение/BT/экран, экспоненциальный backoff-реконнект и Quick Settings Tile.
 
@@ -93,19 +94,19 @@ redmi-watch-ai/
 │   ├── presenter.py                         # HTTP-сервер, GUI + системный трей, Win32 SendInput и QR
 │   ├── presenter_config.json                # Настройки профилей клавиш и порта (8765)
 │   └── run_presenter.bat                    # Быстрый запуск ресивера на Windows
-├── watchface/                               # Материалы кастомного циферблата NothingRus V1 (320x385)
-│   ├── generate_watchface.py                # Генератор пиксельных спрайтов, превью и .fprj проекта
-│   ├── NothingRus_V1.fprj                   # XML-проект для EasyFace Gen2
-│   ├── NothingRus_V1.bin                    # Готовый скомпилированный бинарник (ID 167210065)
+├── watchface/                               # Материалы кастомного циферблата NothingRus V2 (320x385)
+│   ├── generate_watchface.py                # Генератор пиксельных спрайтов, валидатор и сборка V2
+│   ├── NothingRus_V2.fprj                   # XML-проект для EasyFace Gen2
+│   ├── NothingRus_V2.bin                    # Готовый стабильный бинарник (ID 167210066)
 │   ├── assets/                              # Базовые мини-иконки (шаги, стрелка, огонь)
-│   └── previews/                            # Рендеры вариантов V1/V2 и проверки кириллицы
+│   └── previews/                            # Рендеры вариантов и проверки кириллицы
 └── android/                                 # Нативное Android-приложение (Kotlin + Jetpack Compose)
     └── app/src/
         ├── test/java/dev/slava/watchai/
-        │   └── XiaomiProtocolTest.kt        # Юнит-тесты SPP V2, HKDF, AES-CTR/CCM, Opus, Mass, 4,4
+        │   └── XiaomiProtocolTest.kt        # Юнит-тесты SPP V2, HKDF, AES-CTR/CCM, Opus, Mass, Weather
         └── main/
             ├── AndroidManifest.xml          # Разрешения BT/FGS/MediaListener/Accessibility/Tile
-            ├── assets/watchfaces/           # Встроенный NothingRus_V1.bin и preview_v1.png
+            ├── assets/watchfaces/           # Встроенный NothingRus_V2.bin и preview_v2.png
             └── java/dev/slava/watchai/
                 ├── MainActivity.kt          # Корневой экран с 5 вкладками и запросом прав
                 ├── WatchAiApp.kt            # Инициализация AppStore и уведомлений

@@ -14,6 +14,7 @@ import dev.slava.watchai.protocol.XiaomiCmd
 import dev.slava.watchai.protocol.XiaomiCrypto
 import dev.slava.watchai.protocol.XiaomiMessages
 import dev.slava.watchai.protocol.XiaomiSppCodec
+import dev.slava.watchai.weather.WeatherSyncClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -248,15 +249,15 @@ class XiaomiProtocolTest {
         bin[1] = 0xA5.toByte()
         bin[2] = 0x34.toByte()
         bin[3] = 0x12.toByte()
-        val idBytes = "167210065".toByteArray(Charsets.US_ASCII)
+        val idBytes = "167210066".toByteArray(Charsets.US_ASCII)
         System.arraycopy(idBytes, 0, bin, 0x28, idBytes.size)
-        val nameBytes = "NothingRus V1".toByteArray(Charsets.US_ASCII)
+        val nameBytes = "NothingRus V2".toByteArray(Charsets.US_ASCII)
         System.arraycopy(nameBytes, 0, bin, 0x68, nameBytes.size)
 
         val parsed = WatchfacePackageParser.parse(bin, "fallback.bin").getOrThrow()
         assertTrue(parsed.isGen2Magic)
-        assertEquals("167210065", parsed.id)
-        assertEquals("NothingRus V1", parsed.name)
+        assertEquals("167210066", parsed.id)
+        assertEquals("NothingRus V2", parsed.name)
         assertEquals(16, parsed.md5.size)
 
         val massPayload = WatchfacePackageParser.buildMassUploadPayload(
@@ -283,7 +284,7 @@ class XiaomiProtocolTest {
         assertEquals(4, wfInstall.firstInt(1))
         assertEquals(4, wfInstall.firstInt(2))
         val startMsg = wfInstall.firstMessage(6)!!.firstMessage(6)!!
-        assertEquals("167210065", startMsg.firstString(1))
+        assertEquals("167210066", startMsg.firstString(1))
         assertEquals(256, startMsg.firstInt(2))
         assertEquals(65536, startMsg.firstInt(3))
 
@@ -398,5 +399,55 @@ class XiaomiProtocolTest {
 
         assertEquals(1, win.onAck(1))
         assertTrue(win.isEmpty())
+    }
+
+    @Test
+    fun weatherMappingAndWireEncodingRespectBounds() {
+        for (wmo in -10..110) {
+            val code = WeatherSyncClient.wmoToXiaomiCondition(wmo)
+            assertTrue("WMO $wmo mapped to out-of-range $code", code in 0..33)
+        }
+        assertEquals(0, WeatherSyncClient.wmoToXiaomiCondition(0))
+        assertEquals(2, WeatherSyncClient.wmoToXiaomiCondition(3))
+        assertEquals(18, WeatherSyncClient.wmoToXiaomiCondition(45))
+        assertEquals(6, WeatherSyncClient.wmoToXiaomiCondition(61))
+        assertEquals(13, WeatherSyncClient.wmoToXiaomiCondition(73))
+        assertEquals(4, WeatherSyncClient.wmoToXiaomiCondition(95))
+
+        val subzero = ProtoWire.parse(
+            XiaomiMessages.buildCurrentWeather(
+                locationName = "   ",
+                temperatureC = -25,
+                conditionCode = 99
+            )
+        )
+        assertEquals(10, subzero.firstInt(1))
+        assertEquals(0, subzero.firstInt(2))
+        val current = subzero.firstMessage(12)!!.firstMessage(1)!!
+        assertEquals("Watch", current.firstMessage(1)!!.firstString(3))
+        assertEquals(33, current.firstInt(2))
+        // ZigZag sint32(-25) = 49
+        assertEquals(49, current.firstMessage(3)!!.firstInt(2))
+
+        val negClamped = ProtoWire.parse(
+            XiaomiMessages.buildCurrentWeather(
+                locationName = "City",
+                temperatureC = -1,
+                conditionCode = -4
+            )
+        ).firstMessage(12)!!.firstMessage(1)!!
+        assertEquals(0, negClamped.firstInt(2))
+        // ZigZag sint32(-1) = 1
+        assertEquals(1, negClamped.firstMessage(3)!!.firstInt(2))
+
+        val zeroC = ProtoWire.parse(
+            XiaomiMessages.buildCurrentWeather(
+                locationName = "City",
+                temperatureC = 0,
+                conditionCode = 18
+            )
+        ).firstMessage(12)!!.firstMessage(1)!!
+        assertEquals(18, zeroC.firstInt(2))
+        assertEquals(0, zeroC.firstMessage(3)!!.firstInt(2))
     }
 }

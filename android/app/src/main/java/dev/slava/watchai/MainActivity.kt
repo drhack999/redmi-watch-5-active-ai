@@ -297,8 +297,8 @@ private fun WatchAiRootScreen() {
                     2 -> WatchfacesTab(
                         settings = settings,
                         runtime = runtime,
-                        onInstallNothingV1 = {
-                            WatchAssistantService.instance?.installBundledNothingV1()
+                        onInstallNothingV2 = {
+                            WatchAssistantService.instance?.installBundledNothingV2()
                                 ?: store.addLog("SYS", "WF", "Сначала подключите часы (вкладка Ассистент)")
                         },
                         onInstallCustomFile = { bytes, name ->

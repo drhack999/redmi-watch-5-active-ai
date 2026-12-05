@@ -1,8 +1,23 @@
-﻿import math
+﻿import argparse
+import math
 import os
+import re
 import shutil
+import struct
+import subprocess
+import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+
+WATCHFACE_V2_ID = "167210066"
+WATCHFACE_V2_TITLE = "NothingRus V2"
+COMPILER_DEFAULT_ID = b"167210065"
+GEN2_MAGIC = b"\x5a\xa5\x34\x12"
+BIN_OFFSET_DATA = 0x20
+BIN_OFFSET_ID = 0x28
+BIN_OFFSET_NAME = 0x68
+BIN_ID_SLOT_LEN = 64
 
 BASE_DIR = Path(__file__).resolve().parent
 FONT_ROUNDED_PATH = r"C:\Windows\Fonts\ARLRDBD.TTF"
@@ -509,7 +524,7 @@ WEATHER_KIND_BY_INDEX = {
     6: "rain",
     7: "rain",
     8: "rain",
-    9: "storm",
+    9: "rain",
     10: "rain",
     11: "rain",
     12: "rain",
@@ -519,7 +534,23 @@ WEATHER_KIND_BY_INDEX = {
     16: "snow",
     17: "snow",
     18: "fog",
-    19: "fog",
+    19: "rain",
+    20: "fog",
+    21: "rain",
+    22: "rain",
+    23: "rain",
+    24: "rain",
+    25: "rain",
+    26: "snow",
+    27: "snow",
+    28: "snow",
+    29: "fog",
+    30: "fog",
+    31: "fog",
+    32: "fog",
+    33: "snow",
+    34: "cloud",
+    35: "cloud",
 }
 
 
@@ -582,9 +613,11 @@ def make_double_battery_icon() -> Image.Image:
 
 
 def generate_shared_assets(out_root: Path):
+    # Even glyph width (20x27) avoids firmware OOB/alignment crashes on Redmi Watch 5 Active;
+    # 5x7 dot=3 gap=1 spans 19px with 1px transparent right pad (Spacing=0 gives natural 1px kerning).
     big_digits = {}
     for ch in list("0123456789") + ["-"]:
-        big_digits[ch] = render_dot_text_sprite(ch, dot=3, gap=1, char_spacing=0, fixed_size=(19, 27))
+        big_digits[ch] = render_dot_text_sprite(ch, dot=3, gap=1, char_spacing=0, fixed_size=(20, 27))
     small_percent = render_dot_text_sprite("%", dot=2, gap=1, char_spacing=0, fixed_size=(14, 27), align="left")
     big_degree = render_dot_text_sprite("°", dot=3, gap=1, char_spacing=0, fixed_size=(15, 27))
     big_dot = render_dot_text_sprite(".", dot=3, gap=1, char_spacing=0, fixed_size=(7, 27))
@@ -613,9 +646,10 @@ def generate_shared_assets(out_root: Path):
         inner2 = render_dot_text_sprite(day_code, dot=3, gap=1, char_spacing=3)
         week_circles_v2.append(make_circle_sprite(66, 3, inner2))
 
+    # Cover all Xiaomi weather condition codes (0..33 per XiaomiWeatherConditions + 34..35 safety margin)
     weather_icons_lg = [
         draw_dot_weather_icon(WEATHER_KIND_BY_INDEX.get(i, "cloud"), w=46, h=36, dot=3, gap=1)
-        for i in range(20)
+        for i in range(36)
     ]
 
     return {
@@ -646,6 +680,36 @@ def write_fprj(path: Path, title: str, widgets_xml: list[str]) -> None:
         "</FaceProject>",
     ])
     path.write_text("\n".join(lines) + "\n", encoding="utf-16")
+
+
+def save_dedicated_digit_arrays(
+    img_dir: Path,
+    time_digits: dict[str, Image.Image],
+    assets: dict,
+) -> dict[str, str]:
+    """Saves separate sprite arrays per Shape=32 widget so Compiler.exe never shares glyph tables."""
+    for i in range(10):
+        time_digits[str(i)].save(img_dir / f"img_arr_hr_{i:02d}.png")
+        time_digits[str(i)].save(img_dir / f"img_arr_min_{i:02d}.png")
+        assets["med_digits"][str(i)].save(img_dir / f"img_arr_steps_{i:02d}.png")
+        assets["med_digits"][str(i)].save(img_dir / f"img_arr_cal_{i:02d}.png")
+        for prefix in ("batt", "temp", "day", "mon"):
+            assets["big_digits"][str(i)].save(img_dir / f"img_arr_{prefix}_{i:02d}.png")
+    assets["big_digits"]["-"].save(img_dir / "img_arr_temp_10.png")
+
+    def list_11_zero(prefix: str) -> str:
+        return "|".join(f"img_arr_{prefix}_{i:02d}.png" for i in range(10)) + f"|img_arr_{prefix}_00.png"
+
+    return {
+        "hr": list_11_zero("hr"),
+        "min": list_11_zero("min"),
+        "batt": list_11_zero("batt"),
+        "steps": list_11_zero("steps"),
+        "cal": list_11_zero("cal"),
+        "day": list_11_zero("day"),
+        "mon": list_11_zero("mon"),
+        "temp": "|".join(f"img_arr_temp_{i:02d}.png" for i in range(11)) + "|img_arr_temp_10.png",
+    }
 
 
 def build_variant_1(out_root: Path, assets: dict) -> Image.Image:
@@ -713,15 +777,10 @@ def build_variant_1(out_root: Path, assets: dict) -> Image.Image:
 
     wx_icon_x, wx_icon_y = 232, date_y - 5
 
-    # Save EasyFace PNG sprites for Variant 1
+    # Save EasyFace PNG sprites with dedicated non-shared arrays per Shape=32 widget
     bg.save(img_dir / "img_0000.png")
     time_digits[":"].save(img_dir / "img_colon.png")
-
-    for i in range(10):
-        time_digits[str(i)].save(img_dir / f"img_arr_time_{i:02d}.png")
-        assets["med_digits"][str(i)].save(img_dir / f"img_arr_med_{i:02d}.png")
-        assets["big_digits"][str(i)].save(img_dir / f"img_arr_big_{i:02d}.png")
-    assets["big_digits"]["-"].save(img_dir / "img_arr_big_10.png")
+    digit_lists = save_dedicated_digit_arrays(img_dir, time_digits, assets)
 
     for idx, wc in enumerate(assets["week_circles_v1"]):
         wc.save(img_dir / f"img_arr_week_{idx:02d}.png")
@@ -735,29 +794,26 @@ def build_variant_1(out_root: Path, assets: dict) -> Image.Image:
         spr.save(img_dir / fn)
         km_list_entries.append(f"({steps_k}):{fn}")
 
-    big_11 = "|".join(f"img_arr_big_{i:02d}.png" for i in range(10)) + "|img_arr_big_00.png"
-    big_temp = "|".join(f"img_arr_big_{i:02d}.png" for i in range(11)) + "|img_arr_big_10.png"
-    med_11 = "|".join(f"img_arr_med_{i:02d}.png" for i in range(10)) + "|img_arr_med_00.png"
-    time_11 = "|".join(f"img_arr_time_{i:02d}.png" for i in range(10)) + "|img_arr_time_00.png"
     week_list = "|".join(f"({i}):img_arr_week_{i:02d}.png" for i in range(7))
     wx_list = "|".join(f"({i}):img_arr_wx_{i:02d}.png" for i in range(len(assets["weather_icons_lg"])))
 
     widgets = [
         f'<Widget Shape="30" Name="image_back" X="0" Y="0" Width="320" Height="385" Alpha="255" Visible_Src="0" Bitmap="img_0000.png" />',
         f'<Widget Shape="31" Name="widget_week" X="{week_x}" Y="{week_y}" Width="68" Height="68" Alpha="255" Visible_Src="0" Index_Src="2012" DefaultIndex="0" BitmapList="{week_list}" />',
-        f'<Widget Shape="32" Name="widget_Hour" X="{hr_x}" Y="{time_y}" Width="76" Height="62" Alpha="255" Digits="2" Alignment="0" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="811" BitmapList="{time_11}" />',
+        f'<Widget Shape="32" Name="widget_Hour" X="{hr_x}" Y="{time_y}" Width="76" Height="62" Alpha="255" Digits="2" Alignment="0" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="811" BitmapList="{digit_lists["hr"]}" />',
         f'<Widget Shape="30" Name="image_colon" X="{colon_x}" Y="{time_y}" Width="{time_digits[":"].width}" Height="62" Alpha="255" Visible_Src="0" Bitmap="img_colon.png" />',
-        f'<Widget Shape="32" Name="widget_Min" X="{min_x}" Y="{time_y}" Width="76" Height="62" Alpha="255" Digits="2" Alignment="0" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="1011" BitmapList="{time_11}" />',
-        f'<Widget Shape="32" Name="widget_Battery" X="{bat_val_x}" Y="{bat_val_y}" Width="{bat_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="1" Blanking="1" Visible_Src="0" Value_Src="841" BitmapList="{big_11}" />',
-        f'<Widget Shape="32" Name="widget_Steps" X="{center_val_x}" Y="{row1_y}" Width="82" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="821" BitmapList="{med_11}" />',
+        f'<Widget Shape="32" Name="widget_Min" X="{min_x}" Y="{time_y}" Width="76" Height="62" Alpha="255" Digits="2" Alignment="0" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="1011" BitmapList="{digit_lists["min"]}" />',
+        f'<Widget Shape="32" Name="widget_Battery" X="{bat_val_x}" Y="{bat_val_y}" Width="{bat_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="0" Blanking="1" Visible_Src="0" Value_Src="841" BitmapList="{digit_lists["batt"]}" />',
+        f'<Widget Shape="32" Name="widget_Steps" X="{center_val_x}" Y="{row1_y}" Width="78" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="821" BitmapList="{digit_lists["steps"]}" />',
         f'<Widget Shape="31" Name="widget_DistKm" X="{center_val_x}" Y="{row2_y}" Width="90" Height="20" Alpha="255" Visible_Src="0" Index_Src="821" DefaultIndex="8000" BitmapList="{"|".join(km_list_entries)}" />',
-        f'<Widget Shape="32" Name="widget_Calories" X="{center_val_x}" Y="{row3_y}" Width="82" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="823" BitmapList="{med_11}" />',
-        f'<Widget Shape="32" Name="widget_tempC" X="{temp_val_x}" Y="{temp_val_y}" Width="{temp_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="1" Blanking="1" Visible_Src="0" Value_Src="2031" BitmapList="{big_temp}" />',
-        f'<Widget Shape="32" Name="widget_Day" X="{day_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="2" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="1812" BitmapList="{big_11}" />',
-        f'<Widget Shape="32" Name="widget_Mon" X="{mon_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="0" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="1012" BitmapList="{big_11}" />',
+        f'<Widget Shape="32" Name="widget_Calories" X="{center_val_x}" Y="{row3_y}" Width="78" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="823" BitmapList="{digit_lists["cal"]}" />',
+        f'<Widget Shape="32" Name="widget_tempC" X="{temp_val_x}" Y="{temp_val_y}" Width="{temp_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="0" Blanking="1" Visible_Src="0" Value_Src="2031" BitmapList="{digit_lists["temp"]}" />',
+        f'<Widget Shape="32" Name="widget_Day" X="{day_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="2" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="1812" BitmapList="{digit_lists["day"]}" />',
+        f'<Widget Shape="32" Name="widget_Mon" X="{mon_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="0" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="1012" BitmapList="{digit_lists["mon"]}" />',
         f'<Widget Shape="31" Name="widget_WeatherIcon" X="{wx_icon_x}" Y="{wx_icon_y}" Width="46" Height="36" Alpha="255" Visible_Src="0" Index_Src="3031" DefaultIndex="1" BitmapList="{wx_list}" />',
     ]
-    write_fprj(proj_dir / "NothingRus_V1.fprj", "NothingRus V1", widgets)
+    write_fprj(proj_dir / "NothingRus_V2.fprj", WATCHFACE_V2_TITLE, widgets)
+    write_fprj(out_root / "NothingRus_V2.fprj", WATCHFACE_V2_TITLE, widgets)
 
     prv = bg.copy()
     prv.alpha_composite(assets["week_circles_v1"][0], (week_x, week_y))
@@ -849,12 +905,7 @@ def build_variant_2(out_root: Path, assets: dict) -> Image.Image:
 
     bg.save(img_dir / "img_0000.png")
     time_digits[":"].save(img_dir / "img_colon.png")
-
-    for i in range(10):
-        time_digits[str(i)].save(img_dir / f"img_arr_time_{i:02d}.png")
-        assets["med_digits"][str(i)].save(img_dir / f"img_arr_med_{i:02d}.png")
-        assets["big_digits"][str(i)].save(img_dir / f"img_arr_big_{i:02d}.png")
-    assets["big_digits"]["-"].save(img_dir / "img_arr_big_10.png")
+    digit_lists = save_dedicated_digit_arrays(img_dir, time_digits, assets)
 
     for idx, wc in enumerate(assets["week_circles_v2"]):
         wc.save(img_dir / f"img_arr_week_{idx:02d}.png")
@@ -868,29 +919,25 @@ def build_variant_2(out_root: Path, assets: dict) -> Image.Image:
         spr.save(img_dir / fn)
         km_list_entries.append(f"({steps_k}):{fn}")
 
-    big_11 = "|".join(f"img_arr_big_{i:02d}.png" for i in range(10)) + "|img_arr_big_00.png"
-    big_temp = "|".join(f"img_arr_big_{i:02d}.png" for i in range(11)) + "|img_arr_big_10.png"
-    med_11 = "|".join(f"img_arr_med_{i:02d}.png" for i in range(10)) + "|img_arr_med_00.png"
-    time_11 = "|".join(f"img_arr_time_{i:02d}.png" for i in range(10)) + "|img_arr_time_00.png"
     week_list = "|".join(f"({i}):img_arr_week_{i:02d}.png" for i in range(7))
     wx_list = "|".join(f"({i}):img_arr_wx_{i:02d}.png" for i in range(len(assets["weather_icons_lg"])))
 
     widgets = [
         f'<Widget Shape="30" Name="image_back" X="0" Y="0" Width="320" Height="385" Alpha="255" Visible_Src="0" Bitmap="img_0000.png" />',
-        f'<Widget Shape="32" Name="widget_Hour" X="{hr_x}" Y="{time_y}" Width="101" Height="80" Alpha="255" Digits="2" Alignment="0" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="811" BitmapList="{time_11}" />',
+        f'<Widget Shape="32" Name="widget_Hour" X="{hr_x}" Y="{time_y}" Width="101" Height="80" Alpha="255" Digits="2" Alignment="0" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="811" BitmapList="{digit_lists["hr"]}" />',
         f'<Widget Shape="30" Name="image_colon" X="{colon_x}" Y="{time_y}" Width="{colon_w}" Height="80" Alpha="255" Visible_Src="0" Bitmap="img_colon.png" />',
-        f'<Widget Shape="32" Name="widget_Min" X="{min_x}" Y="{time_y}" Width="101" Height="80" Alpha="255" Digits="2" Alignment="0" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="1011" BitmapList="{time_11}" />',
-        f'<Widget Shape="32" Name="widget_Battery" X="{bat_val_x}" Y="{bat_val_y}" Width="{bat_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="1" Blanking="1" Visible_Src="0" Value_Src="841" BitmapList="{big_11}" />',
-        f'<Widget Shape="32" Name="widget_Steps" X="{center_val_x}" Y="{row1_y}" Width="82" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="821" BitmapList="{med_11}" />',
+        f'<Widget Shape="32" Name="widget_Min" X="{min_x}" Y="{time_y}" Width="101" Height="80" Alpha="255" Digits="2" Alignment="0" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="1011" BitmapList="{digit_lists["min"]}" />',
+        f'<Widget Shape="32" Name="widget_Battery" X="{bat_val_x}" Y="{bat_val_y}" Width="{bat_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="0" Blanking="1" Visible_Src="0" Value_Src="841" BitmapList="{digit_lists["batt"]}" />',
+        f'<Widget Shape="32" Name="widget_Steps" X="{center_val_x}" Y="{row1_y}" Width="78" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="821" BitmapList="{digit_lists["steps"]}" />',
         f'<Widget Shape="31" Name="widget_DistKm" X="{center_val_x}" Y="{row2_y}" Width="90" Height="20" Alpha="255" Visible_Src="0" Index_Src="821" DefaultIndex="8000" BitmapList="{"|".join(km_list_entries)}" />',
-        f'<Widget Shape="32" Name="widget_Calories" X="{center_val_x}" Y="{row3_y}" Width="82" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="823" BitmapList="{med_11}" />',
-        f'<Widget Shape="32" Name="widget_tempC" X="{temp_val_x}" Y="{temp_val_y}" Width="{temp_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="1" Blanking="1" Visible_Src="0" Value_Src="2031" BitmapList="{big_temp}" />',
+        f'<Widget Shape="32" Name="widget_Calories" X="{center_val_x}" Y="{row3_y}" Width="78" Height="20" Alpha="255" Digits="5" Alignment="0" Spacing="2" Blanking="1" Visible_Src="0" Value_Src="823" BitmapList="{digit_lists["cal"]}" />',
+        f'<Widget Shape="32" Name="widget_tempC" X="{temp_val_x}" Y="{temp_val_y}" Width="{temp_val_w}" Height="27" Alpha="255" Digits="3" Alignment="2" Spacing="0" Blanking="1" Visible_Src="0" Value_Src="2031" BitmapList="{digit_lists["temp"]}" />',
         f'<Widget Shape="31" Name="widget_week" X="{week_x}" Y="{week_y}" Width="66" Height="66" Alpha="255" Visible_Src="0" Index_Src="2012" DefaultIndex="0" BitmapList="{week_list}" />',
-        f'<Widget Shape="32" Name="widget_Day" X="{day_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="2" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="1812" BitmapList="{big_11}" />',
-        f'<Widget Shape="32" Name="widget_Mon" X="{mon_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="0" Spacing="1" Blanking="0" Visible_Src="0" Value_Src="1012" BitmapList="{big_11}" />',
+        f'<Widget Shape="32" Name="widget_Day" X="{day_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="2" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="1812" BitmapList="{digit_lists["day"]}" />',
+        f'<Widget Shape="32" Name="widget_Mon" X="{mon_x}" Y="{date_y}" Width="40" Height="27" Alpha="255" Digits="2" Alignment="0" Spacing="0" Blanking="0" Visible_Src="0" Value_Src="1012" BitmapList="{digit_lists["mon"]}" />',
         f'<Widget Shape="31" Name="widget_WeatherIcon" X="{wx_icon_x}" Y="{wx_icon_y}" Width="46" Height="36" Alpha="255" Visible_Src="0" Index_Src="3031" DefaultIndex="1" BitmapList="{wx_list}" />',
     ]
-    write_fprj(proj_dir / "NothingRus_V2.fprj", "NothingRus V2", widgets)
+    write_fprj(proj_dir / "NothingRus_Alt.fprj", "NothingRus Alt", widgets)
 
     prv = bg.copy()
     prv.alpha_composite(time_digits["2"], (hr_x, time_y))
@@ -932,13 +979,173 @@ def make_bezel_frame(face: Image.Image) -> Image.Image:
     return framed
 
 
+def validate_fprj_project(proj_dir: Path, fprj_name: str) -> None:
+    """Validates sprite alignment, uniqueness, canvas bounds, and full Xiaomi enum coverage."""
+    fprj_path = proj_dir / fprj_name
+    img_dir = proj_dir / "images"
+    tree = ET.parse(fprj_path)
+    root = tree.getroot()
+    assert root.attrib.get("DeviceType") == "3651", f"Unexpected DeviceType in {fprj_path}"
+
+    seen_numeric_sets: set[tuple[str, ...]] = set()
+    for w in root.findall("./Screen/Widget"):
+        shape = w.attrib["Shape"]
+        name = w.attrib["Name"]
+        x, y = int(w.attrib["X"]), int(w.attrib["Y"])
+        width, height = int(w.attrib["Width"]), int(w.attrib["Height"])
+        assert 0 <= x and 0 <= y and x + width <= W and y + height <= H, (
+            f"Widget {name} out of {W}x{H} bounds: ({x},{y},{width},{height})"
+        )
+
+        if shape == "32":
+            digits = int(w.attrib["Digits"])
+            spacing = int(w.attrib["Spacing"])
+            bitmaps = tuple(b.strip() for b in w.attrib["BitmapList"].split("|") if b.strip())
+            assert len(bitmaps) >= 11, f"{name} needs at least 11 bitmaps"
+            assert bitmaps not in seen_numeric_sets, f"{name} shares BitmapList with another Shape=32 widget"
+            seen_numeric_sets.add(bitmaps)
+
+            sizes = set()
+            for fn in bitmaps:
+                with Image.open(img_dir / fn) as im:
+                    sizes.add(im.size)
+            assert len(sizes) == 1, f"{name} has mixed glyph sizes: {sizes}"
+            gw, gh = next(iter(sizes))
+            assert gw % 2 == 0, f"{name} sprite width must be even, got {gw}"
+            expected_w = digits * gw + (digits - 1) * spacing
+            assert width == expected_w, f"{name} Width={width} != expected {expected_w} (gw={gw}, Digits={digits}, Spacing={spacing})"
+            assert height == gh, f"{name} Height={height} != glyph height {gh}"
+
+        elif shape == "31":
+            idx_src = w.attrib.get("Index_Src")
+            entries = {}
+            for item in w.attrib["BitmapList"].split("|"):
+                m = re.match(r"^\((\d+)\):(.+)$", item.strip())
+                assert m, f"Bad entry in {name}: {item}"
+                entries[int(m.group(1))] = m.group(2)
+            if idx_src == "3031":
+                missing = [i for i in range(36) if i not in entries]
+                assert not missing, f"{name} missing weather indices: {missing}"
+            elif idx_src == "2012":
+                missing = [i for i in range(7) if i not in entries]
+                assert not missing, f"{name} missing weekday indices: {missing}"
+
+
+def find_easyface_compiler(explicit_path: str | None = None) -> Path:
+    candidates = []
+    if explicit_path:
+        candidates.append(Path(explicit_path))
+    env_path = os.environ.get("EASYFACE_COMPILER")
+    if env_path:
+        candidates.append(Path(env_path))
+    candidates.extend([
+        BASE_DIR.parent / "tools" / "EasyFace_Gen2_CompilerV451" / "Compiler.exe",
+        BASE_DIR.parents[1] / "redmi-watch-5-active-nothing-wf" / "tools" / "EasyFace_Gen2_CompilerV451" / "Compiler.exe",
+    ])
+    for c in candidates:
+        if c.is_file():
+            return c.resolve()
+    raise FileNotFoundError("EasyFace Compiler.exe not found; pass --compiler or set EASYFACE_COMPILER")
+
+
+def patch_watchface_bin_id(bin_path: Path, new_id: str, expected_title: str) -> bytes:
+    """Patches ASCII Watchface ID at Gen2 header offset 0x28 and validates resulting header."""
+    data = bytearray(bin_path.read_bytes())
+    assert data[:4] == GEN2_MAGIC, f"Bad Gen2 magic: {data[:4].hex()}"
+    cur_id = data[BIN_OFFSET_ID:BIN_OFFSET_ID + BIN_ID_SLOT_LEN].split(b"\x00", 1)[0]
+    if cur_id != new_id.encode("ascii"):
+        assert cur_id == COMPILER_DEFAULT_ID, f"Unexpected compiler ID {cur_id!r}"
+        new_id_bytes = new_id.encode("ascii")
+        assert len(new_id_bytes) < BIN_ID_SLOT_LEN
+        data[BIN_OFFSET_ID:BIN_OFFSET_ID + BIN_ID_SLOT_LEN] = new_id_bytes.ljust(BIN_ID_SLOT_LEN, b"\x00")
+        bin_path.write_bytes(bytes(data))
+
+    verified = bin_path.read_bytes()
+    actual_id = verified[BIN_OFFSET_ID:BIN_OFFSET_ID + BIN_ID_SLOT_LEN].split(b"\x00", 1)[0].decode("ascii")
+    actual_name = verified[BIN_OFFSET_NAME:BIN_OFFSET_NAME + BIN_ID_SLOT_LEN].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+    data_off = struct.unpack_from("<I", verified, BIN_OFFSET_DATA)[0]
+    assert actual_id == new_id, f"ID mismatch: {actual_id}"
+    assert actual_name == expected_title, f"Title mismatch: {actual_name}"
+    assert 0 < data_off < len(verified), f"Invalid offsetData={data_off} for len={len(verified)}"
+    return verified
+
+
+def compile_watchface_v2(compiler_path: Path) -> Path:
+    """Compiles NothingRus V2 via EasyFace Compiler.exe, patches ID, and copies into Android assets."""
+    proj_dir = BASE_DIR / "easyface_v1"
+    fprj = proj_dir / "NothingRus_V2.fprj"
+    out_dir = proj_dir / "output"
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True)
+
+    proc = subprocess.Popen(
+        [str(compiler_path), "-b", str(fprj), str(out_dir), "NothingRus_V2", WATCHFACE_V2_ID],
+        cwd=str(compiler_path.parent),
+    )
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise RuntimeError("EasyFace Compiler.exe timed out")
+    finally:
+        # EasyFace spawns a resident child adb.exe inside its tool directory; clean it up so stdio never hangs.
+        if os.name == "nt":
+            subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f"Get-Process adb -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{compiler_path.parent / 'adb.exe'}' }} | Stop-Process -Force",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+
+    if proc.returncode != 0:
+        raise RuntimeError(f"Compiler.exe exited with code {proc.returncode}")
+
+    compiled = out_dir / "NothingRus_V2.bin"
+    if not compiled.is_file():
+        no_ext = out_dir / "NothingRus_V2"
+        if no_ext.is_file():
+            compiled = no_ext
+        else:
+            candidates = [p for p in out_dir.iterdir() if p.is_file() and p.suffix in ("", ".bin")]
+            if len(candidates) != 1:
+                raise FileNotFoundError(f"Expected 1 compiled file in {out_dir}, found {candidates}")
+            compiled = candidates[0]
+
+    verified = patch_watchface_bin_id(compiled, WATCHFACE_V2_ID, WATCHFACE_V2_TITLE)
+    repo_bin = BASE_DIR / "NothingRus_V2.bin"
+    repo_bin.write_bytes(verified)
+
+    assets_dir = BASE_DIR.parent / "android" / "app" / "src" / "main" / "assets" / "watchfaces"
+    if assets_dir.is_dir():
+        (assets_dir / "NothingRus_V2.bin").write_bytes(verified)
+        preview_src = BASE_DIR / "previews" / "preview_v1_320x385.png"
+        if preview_src.is_file():
+            shutil.copy2(preview_src, assets_dir / "preview_v2.png")
+
+    print(f"Compiled & verified {repo_bin} (ID={WATCHFACE_V2_ID}, {len(verified)} bytes)")
+    return repo_bin
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Generate and optionally compile NothingRus watchfaces.")
+    parser.add_argument("--compile", action="store_true", help="Compile NothingRus V2 with EasyFace Compiler.exe and patch ID")
+    parser.add_argument("--compiler", default=None, help="Explicit path to EasyFace Compiler.exe")
+    args = parser.parse_args()
+
     previews_dir = BASE_DIR / "previews"
     previews_dir.mkdir(exist_ok=True)
     assets = generate_shared_assets(BASE_DIR)
 
     p1 = build_variant_1(BASE_DIR, assets)
     p2 = build_variant_2(BASE_DIR, assets)
+    validate_fprj_project(BASE_DIR / "easyface_v1", "NothingRus_V2.fprj")
+    validate_fprj_project(BASE_DIR / "easyface_v2", "NothingRus_Alt.fprj")
 
     p1.save(previews_dir / "preview_v1_320x385.png")
     p2.save(previews_dir / "preview_v2_320x385.png")
@@ -978,6 +1185,10 @@ def main():
         print(" -", p)
     print(" -", BASE_DIR / "easyface_v1")
     print(" -", BASE_DIR / "easyface_v2")
+
+    if args.compile:
+        compiler_path = find_easyface_compiler(args.compiler)
+        compile_watchface_v2(compiler_path)
 
 
 if __name__ == "__main__":
