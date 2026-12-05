@@ -10,10 +10,10 @@
 
 ## Скачать готовые файлы
 
-Готовые сборки и бинарник циферблата лежат в разделе GitHub **Releases (`v1.0.0`)**:
+Готовые сборки и бинарник циферблата лежат в разделе GitHub [**Releases (`v1.0.1`)**](https://github.com/drhack999/redmi-watch-5-active-ai/releases/tag/v1.0.1):
 
-- **Android 8.0 - 15 (APK):** `WatchAI-v1.0.0.apk` (в Releases)
-- **Кастомный циферблат 320x385:** [watchface/NothingRus_V2.bin](watchface/NothingRus_V2.bin) (также уже вшит в APK во вкладке «Циферб.»)
+- **Android 8.0 - 15 (APK):** [`WatchAI-v1.0.1.apk`](https://github.com/drhack999/redmi-watch-5-active-ai/releases/download/v1.0.1/WatchAI-v1.0.1.apk)
+- **Кастомный циферблат 320x385:** [`NothingRus_V2.bin`](https://github.com/drhack999/redmi-watch-5-active-ai/releases/download/v1.0.1/NothingRus_V2.bin) (также лежит в [watchface/NothingRus_V2.bin](watchface/NothingRus_V2.bin) и уже вшит в APK во вкладке «Циферб.»)
 
 ---
 
